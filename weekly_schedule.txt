@@ -1,0 +1,28 @@
+# ================================
+#  WEEKLY TIME BLOCK CONFIG
+#  Lines starting with # are comments
+#  Use 12-hour times (e.g. 7:00AM or 9PM)
+#  Each day ends with a colon, followed by its blocks
+# ================================
+
+# Sunday — rest day
+Sun:
+  Mode: No Work
+
+# Monday–Friday — normal workdays
+Mon, Tue, Wed, Thu, Fri:
+  7:00AM - 8:30AM | Mode: Work | Label: Notion Open | Code: OPN
+  8:30AM - 10:30AM | Mode: Work | Label: Licensing Admin | Code: LIC
+  10:30AM - 11:30AM | Mode: Work | Label: Reviews/Coaching | Code: REV
+  11:30AM - 12:30PM | Mode: Break | Label: Lunch | Code: LCH
+  12:30PM - 1:30PM | Mode: Work | Label: Reviews | Code: REV
+  1:30PM - 2:30PM | Mode: Work | Label: Licensing Admin | Code: LIC
+  2:30PM - 3:30PM | Mode: Work | Label: Tasks | Code: DES
+  3:30PM - 4:00PM | Mode: Break | Label: Notion Close | Code: CLO
+
+# Saturday — flexible creative day
+Sat:
+  8:00AM - 10:00AM | Mode: Study | Label: Theology / Learning | Code: ST
+  10:00AM - 12:00PM | Mode: Personal | Label: Home Projects | Code: HM
+  1:00PM - 5:00PM | Mode: Leisure | Label: Outing / Rest | Code: LS
+  8:00PM - 10:00PM | Mode: Family | Label: Movie Night / Fellowship | Code: FM
