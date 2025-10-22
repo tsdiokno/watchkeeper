@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Time Distribution Slider — Duration Format</title>
+<style>
+  :root { --track-h: 112px; --handle-w: 8px; }
+  body { font-family: system-ui, sans-serif; background:#f7f7f8; margin:0; padding:24px; }
+  h1 { margin: 0 0 12px; font-size: 18px; }
+  .wrap { max-width: 980px; margin: 0 auto; }
+  .track-container { overflow-x: auto; border-radius: 10px; position: relative; }
+  .track { position: relative; height: var(--track-h); background: #fff; border: 1px solid #ccc; border-radius: 10px; min-width: 1800px; }
+  .grid { position:absolute; inset:0; pointer-events:none; }
+  .grid div { position:absolute; top:0; bottom:0; border-left: 1px dashed #e5e7eb; }
+  .grid .label { position:absolute; top:4px; transform:translateX(-50%); font-size:10px; color:#6b7280; background:rgba(255,255,255,.7); padding:0 2px; border-radius:3px; }
+
+  .seg, .ghost { position:absolute; top:20px; height:calc(var(--track-h) - 40px); border-radius:8px; display:flex; flex-direction:column; align-items:center; justify-content:center; font-size:13px; user-select:none; box-shadow:0 1px 2px rgba(0,0,0,.06); }
+  .seg { color:#fff; cursor:grab; }
+  .seg:active { cursor:grabbing; }
+  .seg .time { font-size:11px; opacity:0.85; margin-top:2px; }
+  .ghost { background: repeating-linear-gradient(45deg,#e5e7eb 0,#e5e7eb 5px,#f9fafb 5px,#f9fafb 10px); color:#9ca3af; cursor:pointer; border:1px dashed #d1d5db; }
+
+  .handle { position:absolute; top:0; width:var(--handle-w); height:100%; background:rgba(255,255,255,.3); cursor:ew-resize; }
+  .h-l { left:0; border-radius:8px 0 0 8px; }
+  .h-r { right:0; border-radius:0 8px 8px 0; }
+  .seg .del { position:absolute; top:-9px; right:-9px; width:18px; height:18px; border-radius:50%; background:#ef4444; color:#fff; line-height:18px; font-size:12px; text-align:center; cursor:pointer; border:none; }
+  .seg input.inline { display:none; background:rgba(255,255,255,0.9); border:none; color:#111; text-align:center; width:90%; font-size:14px; border-radius:4px; padding:2px; user-select:text; }
+
+  .toolbar { display:flex; gap:8px; align-items:center; margin:12px 0; }
+  .toolbar button { padding:6px 10px; border:1px solid #ccc; background:#fff; border-radius:8px; cursor:pointer; }
+  .toolbar button:hover { background:#f3f4f6; }
+  pre[contenteditable="true"] { background:#fff; border:1px solid #ccc; border-radius:10px; padding:12px; font-family:monospace; font-size:12px; white-space:pre-wrap; outline:none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Time Distribution Slider (Blocks show duration format)</h1>
+  <div class="toolbar">
+    <button id="fit">Fit to container</button>
+    <span style="margin-left:auto;color:#6b7280">Scroll to Zoom · Double-click to edit · Enter to confirm · Edit output text directly</span>
+  </div>
+  <div class="track-container" id="trackContainer">
+    <div id="track" class="track"></div>
+  </div>
+  <pre id="out" contenteditable="true"></pre>
+</div>
+
+<script>
+(() => {
+  const START = 60, END = 1440, STEP = 30;
+  let ppm = 2;
+  let blocks = [
+    { start:420,end:480,mode:'Work',label:'Notion Open',code:'OPN',color:'#2563eb' },
+    { start:690,end:750,mode:'Work',label:'Lunch',code:'LUN',color:'#16a34a' },
+    { start:930,end:960,mode:'Work',label:'Notion Close',code:'NOT',color:'#6b7280' }
+  ];
+  const track=document.getElementById('track'),outEl=document.getElementById('out'),trackContainer=document.getElementById('trackContainer');
+
+  const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+  const snap=m=>Math.round(m/STEP)*STEP;
+  const to12h=m=>{let h=Math.floor(m/60),mm=m%60;const ap=h>=12?'PM':'AM';h=(h%12)||12;return `${h}:${String(mm).padStart(2,'0')}${ap}`};
+  const from12h=str=>{const [,h,m,ap]=str.match(/(\d+):(\d+)(AM|PM)/)||[];if(!h)return null;let hour=parseInt(h),min=parseInt(m);if(ap==='PM'&&hour!==12)hour+=12;if(ap==='AM'&&hour===12)hour=0;return hour*60+min;};
+  const minuteToX=m=>(m-START)*ppm;
+  const toDuration=(start,end)=>{let mins=end-start;let h=Math.floor(mins/60),m=mins%60;let res='';if(h>0)res+=h+'h ';if(m>0)res+=m+'m';return res.trim()||'0m';};
+
+  function sortBlocks(){blocks.sort((a,b)=>a.start-b.start);}
+
+  function drawGrid(){
+    track.innerHTML='';
+    const grid=document.createElement('div');grid.className='grid';
+    for(let t=START;t<=END;t+=STEP){
+      const x=minuteToX(t);
+      const line=document.createElement('div');line.style.left=x+'px';grid.appendChild(line);
+      const lab=document.createElement('div');lab.className='label';lab.textContent=to12h(t);lab.style.left=x+'px';grid.appendChild(lab);
+    }
+    track.appendChild(grid);
+  }
+
+  function autoCode(label){ return label.slice(0,3).toUpperCase(); }
+
+  function createSegEl(b,i){
+    const seg=document.createElement('div');
+    seg.className='seg';
+    seg.style.background=b.color;
+    seg.style.left=minuteToX(b.start)+'px';
+    seg.style.width=(b.end-b.start)*ppm+'px';
+
+    const hl=document.createElement('div');hl.className='handle h-l';seg.appendChild(hl);
+    const hr=document.createElement('div');hr.className='handle h-r';seg.appendChild(hr);
+    const del=document.createElement('button');del.className='del';del.textContent='×';seg.appendChild(del);
+
+    const label=document.createElement('div');label.textContent=`${b.code} | ${b.label} | ${b.mode}`;seg.appendChild(label);
+    const time=document.createElement('div');time.className='time';time.textContent=toDuration(b.start,b.end);seg.appendChild(time);
+
+    const inline=document.createElement('input');inline.className='inline';inline.value=b.label;seg.appendChild(inline);
+
+    seg.addEventListener('dblclick',e=>{
+      e.stopPropagation();
+      inline.style.display='block';
+      label.style.display='none';
+      inline.focus();
+      inline.setSelectionRange(0, inline.value.length);
+    });
+
+    document.addEventListener('click',e=>{
+      if(!seg.contains(e.target)){
+        inline.style.display='none';
+        label.style.display='block';
+      }
+    });
+
+    inline.addEventListener('input',()=>{
+      b.label = inline.value.trim();
+      b.code = autoCode(b.label);
+      b.mode = 'Work';
+      label.textContent=`${b.code} | ${b.label} | ${b.mode}`;
+    });
+
+    inline.addEventListener('blur',()=>{
+      inline.style.display='none';
+      label.style.display='block';
+      updateOutput();
+    });
+
+    inline.addEventListener('keydown',e=>{
+      if(e.key==='Enter'){
+        e.preventDefault();
+        inline.blur();
+      }
+    });
+
+    del.addEventListener('click',e=>{e.stopPropagation();blocks.splice(i,1);layout();});
+
+    let dragStartX=0,origStart=0,origEnd=0;
+    seg.addEventListener('mousedown',ev=>{
+      if(ev.target.classList.contains('handle')||ev.target===del||ev.target===inline)return;
+      ev.preventDefault();dragStartX=ev.clientX;origStart=b.start;origEnd=b.end;
+      const move=e=>{const dx=(e.clientX-dragStartX)/ppm;const dur=origEnd-origStart;let ns=snap(clamp(origStart+dx,START,END-dur));b.start=ns;b.end=ns+dur;layout(false);};
+      const up=()=>{document.removeEventListener('mousemove',move);document.removeEventListener('mouseup',up);updateOutput();};
+      document.addEventListener('mousemove',move);document.addEventListener('mouseup',up);
+    });
+
+    hl.addEventListener('mousedown',ev=>{
+      ev.stopPropagation();ev.preventDefault();const sx=ev.clientX,os=b.start;
+      const move=e=>{const dx=(e.clientX-sx)/ppm;let ns=snap(clamp(os+dx,START,b.end-STEP));b.start=ns;layout(false);};
+      const up=()=>{document.removeEventListener('mousemove',move);document.removeEventListener('mouseup',up);updateOutput();};
+      document.addEventListener('mousemove',move);document.addEventListener('mouseup',up);
+    });
+
+    hr.addEventListener('mousedown',ev=>{
+      ev.stopPropagation();ev.preventDefault();const sx=ev.clientX,oe=b.end;
+      const move=e=>{const dx=(e.clientX-sx)/ppm;let ne=snap(clamp(oe+dx,b.start+STEP,END));b.end=ne;layout(false);};
+      const up=()=>{document.removeEventListener('mousemove',move);document.removeEventListener('mouseup',up);updateOutput();};
+      document.addEventListener('mousemove',move);document.addEventListener('mouseup',up);
+    });
+
+    return seg;
+  }
+
+  function createGhost(s,e){
+    const g=document.createElement('div');g.className='ghost';g.style.left=minuteToX(s)+'px';g.style.width=(e-s)*ppm+'px';g.textContent='+';g.title='Click to add new block';
+    g.addEventListener('click',()=>{
+      const newLabel='New Task';
+      blocks.push({start:s,end:e,mode:'Work',label:newLabel,code:autoCode(newLabel),color:'#0ea5e9'});
+      layout();
+    });
+    return g;
+  }
+
+  function layout(redrawGrid=true){
+    if(redrawGrid)drawGrid();sortBlocks();
+    blocks.forEach((b,i)=>{
+      let seg=track.querySelector(`[data-i="${i}"]`);
+      if(!seg){seg=createSegEl(b,i);seg.dataset.i=i;track.appendChild(seg);}
+      seg.querySelector('.time').textContent=toDuration(b.start,b.end);
+      seg.style.left=minuteToX(b.start)+'px';
+      seg.style.width=(b.end-b.start)*ppm+'px';
+    });
+    [...track.querySelectorAll('.seg')].forEach(el=>{const i=+el.dataset.i;if(!blocks[i])el.remove();});
+    [...track.querySelectorAll('.ghost')].forEach(el=>el.remove());
+    let cur=START;
+    for(const b of blocks){
+      if(b.start>cur){const g=createGhost(cur,b.start);track.appendChild(g);}cur=b.end;
+    }
+    if(cur<END){const g=createGhost(cur,END);track.appendChild(g);}
+    updateOutput();
+  }
+
+  function updateOutput(){
+    sortBlocks();
+    let s='';
+    let cur=blocks[0]?blocks[0].start:START;
+    for(const b of blocks){
+      if(b.start>cur)s+=`${to12h(cur)} - ${to12h(b.start)} | GAP\n`;
+      s+=`${to12h(b.start)} - ${to12h(b.end)} | Mode:${b.mode} | Label:${b.label} | Code:${b.code}\n`;
+      cur=b.end;
+    }
+    if(cur<END)s+=`${to12h(cur)} - ${to12h(END)} | GAP\n`;
+    outEl.textContent=s;
+  }
+
+  outEl.addEventListener('blur',()=>{
+    const lines=outEl.textContent.split(/\n+/).map(l=>l.trim()).filter(Boolean);
+    const newBlocks=[];
+    for(const line of lines){
+      if(/\| GAP$/.test(line)) continue;
+      const match=line.match(/(\d+:\d+(?:AM|PM)) - (\d+:\d+(?:AM|PM)) \| Mode:(\w+) \| Label:([^|]+) \| Code:(\w+)/);
+      if(match){
+        const [,s,e,mode,label,code]=match;
+        const start=from12h(s),end=from12h(e);
+        if(start!=null&&end!=null) newBlocks.push({start,end,mode,label:label.trim(),code,color:'#2563eb'});
+      }
+    }
+    if(newBlocks.length) { blocks=newBlocks; layout(); }
+  });
+
+  trackContainer.addEventListener('wheel',e=>{
+    if(!e.ctrlKey&&e.target.closest('.seg')==null){
+      e.preventDefault();
+      const rect=trackContainer.getBoundingClientRect();
+      const offsetX=e.clientX-rect.left+trackContainer.scrollLeft;
+      const center=(offsetX/ppm)+START;
+      const factor=e.deltaY<0?1.2:1/1.2;
+      const newPpm=clamp(ppm*factor,0.5,20);
+      const newCenterX=(center-START)*newPpm;
+      trackContainer.scrollLeft=newCenterX-(offsetX-trackContainer.scrollLeft);
+      ppm=newPpm;
+      layout();
+    }
+  }, {passive:false});
+
+  document.getElementById('fit').onclick=()=>{ppm=track.clientWidth/(END-START);layout();};
+  layout();
+})();
+</script>
+</body>
+</html>
